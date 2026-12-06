@@ -20,8 +20,10 @@ class TestHealth:
 
 class TestPrompts:
     """Tests for prompt endpoints."""
-    
+
     def test_create_prompt(self, client: TestClient, sample_prompt_data):
+        """ Test the creation of a new prompt by sending a POST request to the /prompts endpoint.
+        Ensure the prompt is created successfully and the response contains the correct data. """
         response = client.post("/prompts", json=sample_prompt_data)
         assert response.status_code == 201
         data = response.json()
@@ -31,23 +33,29 @@ class TestPrompts:
         assert "created_at" in data
     
     def test_list_prompts_empty(self, client: TestClient):
+        """Test the scenario when there are no prompts stored. Ensure that the GET request 
+        to the /prompts endpoint returns an empty list of prompts and total count is zero."""
         response = client.get("/prompts")
         assert response.status_code == 200
         data = response.json()
         assert data["prompts"] == []
         assert data["total"] == 0
-    
+
     def test_list_prompts_with_data(self, client: TestClient, sample_prompt_data):
+        """Create one prompt, then check that GET /prompts returns exactly one prompt
+        and a total of 1."""
         # Create a prompt first
         client.post("/prompts", json=sample_prompt_data)
-        
+
         response = client.get("/prompts")
         assert response.status_code == 200
         data = response.json()
         assert len(data["prompts"]) == 1
         assert data["total"] == 1
-    
+
     def test_get_prompt_success(self, client: TestClient, sample_prompt_data):
+        """Test fetching a prompt by its ID. Creates a prompt first, then retrieves it using its 
+        ID to verify the response data."""
         # Create a prompt first
         create_response = client.post("/prompts", json=sample_prompt_data)
         prompt_id = create_response.json()["id"]
@@ -138,6 +146,26 @@ class TestPrompts:
         created = client.post("/prompts", json=sample_prompt_data).json()
         r = client.patch(f"/prompts/{created['id']}", json={"collection_id": "nope"})
         assert r.status_code == 400    
+
+    def test_patch_not_found(self, client: TestClient):
+        """Test that patching a non-existent prompt returns 404."""
+        response = client.patch("/prompts/nonexistent-id", json={"description": "updated description"})
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Prompt not found"}
+
+    def test_patch_updates_timestamp(self, client: TestClient, sample_prompt_data):
+        """Test that the updated_at timestamp is updated when patching a prompt."""
+        created = client.post("/prompts", json=sample_prompt_data).json()
+        original_updated_at = created["updated_at"]
+
+        # Update a field
+        r = client.patch(f"/prompts/{created['id']}", json={"description": "updated description"})
+        assert r.status_code == 200
+        updated_data = r.json()
+        assert updated_data["description"] == "updated description"
+
+        # Assert that the updated_at timestamp is different from the original
+        assert updated_data["updated_at"] != original_updated_at
 
 class TestCollections:
     """Tests for collection endpoints."""

@@ -1203,7 +1203,7 @@ def delete_collection(collection_id: str):
     return None
 ```
 
-### #4 Missing endpoint — PATCH /prompts/{id}
+### #5 Missing endpoint — PATCH /prompts/{id}
 #### Prompt: 
 > In the PromptCollection application, implement the missing endpoint PATCH /prompts/{id} for partial updates.
 > 
@@ -1218,31 +1218,62 @@ def delete_collection(collection_id: str):
 **Buggy:**
 
 ```
-@app.delete("/collections/{collection_id}", status_code=204)
-def delete_collection(collection_id: str):
-    # BUG #4: We delete the collection but don't handle the prompts!
-    # Prompts with this collection_id become orphaned with invalid reference
-    # Should either: delete the prompts, set collection_id to None, or prevent deletion
-    
-    if not storage.delete_collection(collection_id):
-        raise HTTPException(status_code=404, detail="Collection not found")
-    
-    # Missing: Handle prompts that belong to this collection!
-    
-    return None
+# NOTE: PATCH endpoint is missing! Students need to implement this.
+# It should allow partial updates (only update provided fields)
 ```
 **Fixed:**
 
 ```
-@app.delete("/collections/{collection_id}", status_code=204)
-def delete_collection(collection_id: str):
-    if not storage.delete_collection(collection_id):
-        raise HTTPException(status_code=404, detail="Collection not found")
+@app.patch("/prompts/{prompt_id}", response_model=Prompt)
+def partial_update_prompt(prompt_id: str, prompt_data: PromptPatch):
+    """
+    Update only the fields sent (PATCH) and return the updated prompt.
+
+    This endpoint allows updating only the fields that are provided in the request body.
+    The updated_at timestamp is always set to the current time on successful updates.
+
+    Args:
+        prompt_id: The unique identifier of the prompt to update.
+        prompt_data: An object containing the fields to update in the prompt.
+
+    Returns:
+        The updated Prompt object.
+
+    Raises:
+        HTTPException: If the prompt with the given ID does not exist (404 Not Found).
+    """
     
-    # Delete all of the prompts associated with the deleted collection
-    prompts_to_delete = storage.get_prompts_by_collection(collection_id)
-    for prompt in prompts_to_delete:
-        storage.delete_prompt(prompt.id)
-    
-    return None
+    existing = storage.get_prompt(prompt_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Prompt not found")
+
+    # Only the fields the client actually sent
+    updates = prompt_data.model_dump(exclude_unset=True)
+
+    # title and content are required on a prompt, so they cannot be cleared
+    for field in ("title", "content"):
+        if field in updates and updates[field] is None:
+            raise HTTPException(status_code=422, detail=f"{field} cannot be null")
+
+    collection_id = updates.get("collection_id")
+    if collection_id and storage.get_collection(collection_id) is None:
+        raise HTTPException(status_code=400, detail="Collection not found")
+
+    # Update the updated_at timestamp
+    updated = existing.model_copy(update={**updates, "updated_at": get_current_time()})
+    # Save the updated prompt to storage
+    return storage.update_prompt(prompt_id, updated)
+    # Save the updated prompt to storage
+    return storage.update_prompt(prompt_id, updated)
 ```
+**Where the fix appears in the code:**
+
+| Change | File | Line and code |
+|---|---|---|
+| New all-optional `PromptPatch` model | `backend/app/models.py` | 79: `class PromptPatch(BaseModel):` |
+| PATCH uses `PromptPatch` instead of `PromptUpdate` | `backend/app/api.py` | 185: `def partial_update_prompt(prompt_id: str, prompt_data: PromptPatch):` |
+| Keeps only the fields the client sent | `backend/app/api.py` | 208: `updates = prompt_data.model_dump(exclude_unset=True)` |
+| 400 for an unknown `collection_id` | `backend/app/api.py` | 217: `raise HTTPException(status_code=400, detail="Collection not found")` |
+| Applies only the sent fields and updates the timestamp | `backend/app/api.py` | 220: `updated = existing.model_copy(update={**updates, "updated_at": get_current_time()})` |
+| Test: a partial PATCH returns 200 and leaves other fields unchanged | `backend/tests/test_api.py` | 130: `test_patch_single_field` (sends only `description`) |
+| Test: PATCH with an unknown collection returns 400 | `backend/tests/test_api.py` | 137: `test_patch_unknown_collection` |

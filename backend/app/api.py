@@ -194,10 +194,12 @@ def partial_update_prompt(prompt_id: str, prompt_data: PromptPatch):
         prompt_data: An object containing the fields to update in the prompt.
 
     Returns:
-        The updated Prompt object.
+        The updated Prompt object with a new updated_at.
 
     Raises:
         HTTPException: If the prompt with the given ID does not exist (404 Not Found).
+        HTTPException: If collection_id is provided and the collection does not exist (400 Bad Request).
+        HTTPException: If title or content is sent as null (422 Unprocessable Entity).
     """
     
     existing = storage.get_prompt(prompt_id)
@@ -205,6 +207,7 @@ def partial_update_prompt(prompt_id: str, prompt_data: PromptPatch):
         raise HTTPException(status_code=404, detail="Prompt not found")
 
     # Only the fields the client actually sent
+    # model_dump turns request into a dict, excluding unset fields (fields not sent by the client)
     updates = prompt_data.model_dump(exclude_unset=True)
 
     # title and content are required on a prompt, so they cannot be cleared
