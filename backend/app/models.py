@@ -64,15 +64,15 @@ class PromptCreate(PromptBase):
 
 class PromptUpdate(PromptBase):
     """
-    Request body for PUT /prompts/{id}: a full replacement; omitted optional fields become None. It inherits from PromptBase, allowing users to modify fields of a prompt while maintaining validation rules.
+    Request body for PUT /prompts/{id}: a full replacement of a prompt's editable fields.
 
     Inherits every field and validation rule from PromptBase, so title and content are required. Omitted optional fields become None. Use PromptPatch for partial updates (PATCH).
 
     Attributes:
-        title (Optional[str]): An optional title of the prompt, can be up to 200 characters long.
-        content (Optional[str]): An optional content of the prompt, must be at least 1 character long if provided.
-        description (Optional[str]): An optional description of the prompt, capped at 500 characters if provided.
-        collection_id (Optional[str]): An optional identifier for the collection this prompt belongs to.
+        title (str): Required title of the prompt, 1-200 characters.
+        content (str): Required content of the prompt, at least 1 character.
+        description (Optional[str]): Optional description, at most 500 characters.
+        collection_id (Optional[str]): Optional ID of the collection this prompt belongs to.
     """
     pass
 
