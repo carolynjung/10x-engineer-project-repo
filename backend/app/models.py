@@ -66,7 +66,7 @@ class PromptUpdate(PromptBase):
     """
     Request body for PUT /prompts/{id}: a full replacement; omitted optional fields become None. It inherits from PromptBase, allowing users to modify fields of a prompt while maintaining validation rules.
 
-    This model is particularly useful for API requests that partially update a prompt's attributes, including title, content, description, and collection_id.
+    Inherits every field and validation rule from PromptBase, so title and content are required. Omitted optional fields become None. Use PromptPatch for partial updates (PATCH).
 
     Attributes:
         title (Optional[str]): An optional title of the prompt, can be up to 200 characters long.

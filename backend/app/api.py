@@ -141,15 +141,15 @@ def create_prompt(prompt_data: PromptCreate):
 
 @app.put("/prompts/{prompt_id}", response_model=Prompt)
 def update_prompt(prompt_id: str, prompt_data: PromptUpdate):
-    """
-    Replace a prompt completely (PUT); omitted optional fields become None.
+    """Replace all editable fields of a prompt (PUT).
 
-    This endpoint updates only the fields that are provided in the request body
-    and updates the updated_at timestamp to the current time.
+    title and content are required. description and collection_id are set to
+    the values sent, or None if omitted. id and created_at are kept, and
+    updated_at is set to the current time.
 
     Args:
-        prompt_id: The unique identifier of the prompt to update.
-        prompt_data: An object containing the fields to update in the prompt.
+        prompt_id: The unique identifier of the prompt to replace.
+        prompt_data (PromptUpdate): The full set of new field values.
 
     Returns:
         The updated Prompt object.
@@ -223,9 +223,6 @@ def partial_update_prompt(prompt_id: str, prompt_data: PromptPatch):
     updated = existing.model_copy(update={**updates, "updated_at": get_current_time()})
     # Save the updated prompt to storage
     return storage.update_prompt(prompt_id, updated)
-    # Save the updated prompt to storage
-    return storage.update_prompt(prompt_id, updated)
-
 
 @app.delete("/prompts/{prompt_id}", status_code=204)
 def delete_prompt(prompt_id: str):
