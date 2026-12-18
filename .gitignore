@@ -4,6 +4,7 @@ __pycache__/
 
 # Virtual environment
 venv/
+.venv/
 env/
 
 # Environment variable files
@@ -15,6 +16,7 @@ env/
 
 # Test outputs
 *.coverage
+htmlcov/
 
 # Continue: keep rules and prompts; ignore everything else
 .continue/*
