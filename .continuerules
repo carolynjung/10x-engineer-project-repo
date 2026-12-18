@@ -86,12 +86,18 @@ All commands run from backend/. Imports are absolute from `app`, e.g. `from app.
   - clear_storage: autouse; empties storage before and after every test
   - sample_prompt_data: {"title", "content", "description"} dict for POST /prompts
   - sample_collection_data: {"name", "description"} dict for POST /collections
+  - created_prompt: JSON of a prompt already created through the API, with no collection
+  - created_collection: JSON of a collection already created through the API
+  - fresh_storage: a new, empty Storage(), separate from the app's; for test_storage.py
+  - clock: stops the app's time at 2026-01-01 12:00:00; move it with clock.advance(seconds)
 - Never define fixtures in test files. If a new shared fixture is needed, add it to conftest.py.
 - In test_api.py, never call storage.clear() or write to storage directly. Create test data
   through the API with client.post(...) and the sample_* fixtures, so tests exercise the
   real request path.
 - In test_storage.py, call the public methods of the fresh Storage() fixture, including clear().
 - In test_utils.py and test_models.py, build model objects directly (e.g. Prompt(...)).
+- Control time with the clock fixture, or by setting created_at on a model. Never use
+  time.sleep.
 - Never hard-code IDs. Use the "id" from the create response; for not-found cases
   use the literal "does-not-exist".
 - Test URLs must match the route path in api.py exactly.
