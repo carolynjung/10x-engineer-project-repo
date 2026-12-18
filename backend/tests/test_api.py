@@ -1,219 +1,491 @@
-"""API tests for PromptLab
+"""API tests for PromptLab: every endpoint's success path and documented errors."""
 
-These tests verify the API endpoints work correctly.
-Students should expand these tests significantly in Week 3.
-"""
+from uuid import UUID
 
 import pytest
-from fastapi.testclient import TestClient
+
+from app import __version__
+
+
+def create_prompt(client, **fields):
+    """Create a prompt through the API, with default title and content, and return its JSON."""
+    body = {"title": "Title", "content": "Content", **fields}
+    response = client.post("/prompts", json=body)
+    assert response.status_code == 201
+    return response.json()
+
+
+def validation_errors(response):
+    """Return (field, type) for each 422 error, ignoring text that varies by Pydantic version."""
+    return [(error["loc"], error["type"]) for error in response.json()["detail"]]
+
+
+# Bodies that break one rule, shared by POST, PUT and PATCH: (field, value, error type)
+INVALID_PROMPT_FIELDS = [
+    ("title", "", "string_too_short"),
+    ("title", "x" * 201, "string_too_long"),
+    ("title", 123, "string_type"),
+    ("content", "", "string_too_short"),
+    ("description", "x" * 501, "string_too_long"),
+]
+
 
 class TestHealth:
-    """Tests for health endpoint."""
-    
-    def test_health_check(self, client: TestClient):
+    """Tests for GET /health."""
+
+    def test_health_check(self, client):
         response = client.get("/health")
+
         assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "healthy"
-        assert "version" in data
+        assert response.json() == {"status": "healthy", "version": __version__}
 
 
 class TestPrompts:
-    """Tests for prompt endpoints."""
+    """Tests for the /prompts endpoints."""
 
-    def test_create_prompt(self, client: TestClient, sample_prompt_data):
-        """ Test the creation of a new prompt by sending a POST request to the /prompts endpoint.
-        Ensure the prompt is created successfully and the response contains the correct data. """
+    # ----- POST /prompts -----
+
+    def test_create_prompt(self, clock, client, sample_prompt_data):
         response = client.post("/prompts", json=sample_prompt_data)
+
         assert response.status_code == 201
         data = response.json()
-        assert data["title"] == sample_prompt_data["title"]
-        assert data["content"] == sample_prompt_data["content"]
-        assert "id" in data
-        assert "created_at" in data
-    
-    def test_list_prompts_empty(self, client: TestClient):
-        """Test the scenario when there are no prompts stored. Ensure that the GET request 
-        to the /prompts endpoint returns an empty list of prompts and total count is zero."""
-        response = client.get("/prompts")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["prompts"] == []
-        assert data["total"] == 0
-
-    def test_list_prompts_with_data(self, client: TestClient, sample_prompt_data):
-        """Create one prompt, then check that GET /prompts returns exactly one prompt
-        and a total of 1."""
-        # Create a prompt first
-        client.post("/prompts", json=sample_prompt_data)
-
-        response = client.get("/prompts")
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["prompts"]) == 1
-        assert data["total"] == 1
-
-    def test_get_prompt_success(self, client: TestClient, sample_prompt_data):
-        """Test fetching a prompt by its ID. Creates a prompt first, then retrieves it using its 
-        ID to verify the response data."""
-        # Create a prompt first
-        create_response = client.post("/prompts", json=sample_prompt_data)
-        prompt_id = create_response.json()["id"]
-        
-        response = client.get(f"/prompts/{prompt_id}")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["id"] == prompt_id
-    
-    def test_get_prompt_not_found(self, client: TestClient):
-        """Test that getting a non-existent prompt returns 404.
-        
-        NOTE: This test currently FAILS due to Bug #1!
-        The API returns 500 instead of 404.
-        """
-        response = client.get("/prompts/nonexistent-id")
-        # This should be 404, but there's a bug...
-        assert response.status_code == 404  # Will fail until bug is fixed
-    
-    def test_delete_prompt(self, client: TestClient, sample_prompt_data):
-        # Create a prompt first
-        create_response = client.post("/prompts", json=sample_prompt_data)
-        prompt_id = create_response.json()["id"]
-        
-        # Delete it
-        response = client.delete(f"/prompts/{prompt_id}")
-        assert response.status_code == 204
-        
-        # Verify it's gone
-        get_response = client.get(f"/prompts/{prompt_id}")
-        # Note: This might fail due to Bug #1
-        assert get_response.status_code in [404, 500]  # 404 after fix
-    
-    def test_update_prompt(self, client: TestClient, sample_prompt_data):
-        # Create a prompt first
-        create_response = client.post("/prompts", json=sample_prompt_data)
-        prompt_id = create_response.json()["id"]
-        original_updated_at = create_response.json()["updated_at"]
-        
-        # Update it
-        updated_data = {
-            "title": "Updated Title",
-            "content": "Updated content for the prompt",
-            "description": "Updated description"
+        assert UUID(data["id"]).version == 4
+        assert data == {
+            **sample_prompt_data,
+            "collection_id": None,
+            "id": data["id"],
+            "created_at": "2026-01-01T12:00:00",
+            "updated_at": "2026-01-01T12:00:00",
         }
-        
-        import time
-        time.sleep(0.1)  # Small delay to ensure timestamp would change
-        
-        response = client.put(f"/prompts/{prompt_id}", json=updated_data)
-        assert response.status_code == 200
-        data = response.json()
-        assert data["title"] == "Updated Title"
-        
-        # NOTE: This assertion will fail due to Bug #2!
-        # The updated_at should be different from original
-        # assert data["updated_at"] != original_updated_at  # Uncomment after fix
-    
-    def test_sorting_order(self, client: TestClient):
-        """Test that prompts are sorted newest first.
-        
-        NOTE: This test might fail due to Bug #3!
-        """
-        import time
-        
-        # Create prompts with delay
-        prompt1 = {"title": "First", "content": "First prompt content"}
-        prompt2 = {"title": "Second", "content": "Second prompt content"}
-        
-        client.post("/prompts", json=prompt1)
-        time.sleep(0.1)
-        client.post("/prompts", json=prompt2)
-        
+
+    def test_create_prompt_without_optional_fields(self, client):
+        response = client.post("/prompts", json={"title": "T", "content": "C"})
+
+        assert response.status_code == 201
+        assert response.json()["description"] is None
+        assert response.json()["collection_id"] is None
+
+    def test_create_prompt_in_collection(self, client, created_collection, sample_prompt_data):
+        body = {**sample_prompt_data, "collection_id": created_collection["id"]}
+
+        response = client.post("/prompts", json=body)
+
+        assert response.status_code == 201
+        assert response.json()["collection_id"] == created_collection["id"]
+
+    def test_create_prompt_at_maximum_lengths(self, client):
+        body = {"title": "x" * 200, "content": "C", "description": "x" * 500}
+
+        response = client.post("/prompts", json=body)
+
+        assert response.status_code == 201
+        assert response.json()["title"] == body["title"]
+        assert response.json()["description"] == body["description"]
+
+    def test_create_prompt_with_empty_collection_id_is_accepted(self, client, sample_prompt_data):
+        """Record current behaviour: "" skips the collection check. A refactor must keep this."""
+        body = {**sample_prompt_data, "collection_id": ""}
+
+        response = client.post("/prompts", json=body)
+
+        assert response.status_code == 201
+        assert response.json()["collection_id"] == ""
+
+    def test_create_prompt_unknown_collection_returns_400(self, client, sample_prompt_data):
+        body = {**sample_prompt_data, "collection_id": "does-not-exist"}
+
+        response = client.post("/prompts", json=body)
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Collection not found"}
+        assert client.get("/prompts").json()["total"] == 0
+
+    def test_create_prompt_missing_fields_returns_422(self, client):
+        response = client.post("/prompts", json={})
+
+        assert response.status_code == 422
+        assert validation_errors(response) == [
+            (["body", "title"], "missing"),
+            (["body", "content"], "missing"),
+        ]
+
+    @pytest.mark.parametrize("field, value, error_type", INVALID_PROMPT_FIELDS)
+    def test_create_prompt_invalid_field_returns_422(
+        self, client, sample_prompt_data, field, value, error_type
+    ):
+        response = client.post("/prompts", json={**sample_prompt_data, field: value})
+
+        assert response.status_code == 422
+        assert validation_errors(response) == [(["body", field], error_type)]
+
+    # ----- GET /prompts -----
+
+    def test_list_prompts_empty(self, client):
         response = client.get("/prompts")
-        prompts = response.json()["prompts"]
-        
-        # Newest (Second) should be first
-        assert prompts[0]["title"] == "Second"  # Will fail until Bug #3 fixed
 
-    def test_patch_single_field(self, client, sample_prompt_data):
-        created = client.post("/prompts", json=sample_prompt_data).json()
-        r = client.patch(f"/prompts/{created['id']}", json={"description": "new"})
-        assert r.status_code == 200
-        assert r.json()["description"] == "new"
-        assert r.json()["title"] == sample_prompt_data["title"]
+        assert response.status_code == 200
+        assert response.json() == {"prompts": [], "total": 0}
 
-    def test_patch_unknown_collection(self, client, sample_prompt_data):
-        created = client.post("/prompts", json=sample_prompt_data).json()
-        r = client.patch(f"/prompts/{created['id']}", json={"collection_id": "nope"})
-        assert r.status_code == 400    
+    def test_list_prompts_with_data(self, client, created_prompt):
+        response = client.get("/prompts")
 
-    def test_patch_not_found(self, client: TestClient):
-        """Test that patching a non-existent prompt returns 404."""
-        response = client.patch("/prompts/nonexistent-id", json={"description": "updated description"})
+        assert response.status_code == 200
+        assert response.json() == {"prompts": [created_prompt], "total": 1}
+
+    def test_list_prompts_sorted_newest_first(self, clock, client):
+        for title in ("First", "Second", "Third"):
+            create_prompt(client, title=title)
+            clock.advance(60)
+
+        prompts = client.get("/prompts").json()["prompts"]
+
+        assert [p["title"] for p in prompts] == ["Third", "Second", "First"]
+
+    def test_list_prompts_filtered_by_collection(self, client, created_collection):
+        inside = create_prompt(client, collection_id=created_collection["id"])
+        create_prompt(client)
+
+        response = client.get("/prompts", params={"collection_id": created_collection["id"]})
+
+        assert response.status_code == 200
+        assert response.json() == {"prompts": [inside], "total": 1}
+
+    def test_list_prompts_unknown_collection_returns_empty_list(self, client, created_prompt):
+        response = client.get("/prompts", params={"collection_id": "does-not-exist"})
+
+        assert response.status_code == 200
+        assert response.json() == {"prompts": [], "total": 0}
+
+    @pytest.mark.parametrize("query", ["email", "EMAIL", "mai"])
+    def test_list_prompts_search_matches_title_or_description(self, clock, client, query):
+        create_prompt(client, title="Email writer")
+        clock.advance(60)
+        create_prompt(client, title="Reply", description="Answers an email")
+        clock.advance(60)
+        create_prompt(client, title="Translate")
+
+        response = client.get("/prompts", params={"search": query})
+
+        assert response.status_code == 200
+        assert [p["title"] for p in response.json()["prompts"]] == ["Reply", "Email writer"]
+        assert response.json()["total"] == 2
+
+    def test_list_prompts_search_ignores_content(self, client):
+        create_prompt(client, content="Write an email")
+
+        response = client.get("/prompts", params={"search": "email"})
+
+        assert response.status_code == 200
+        assert response.json() == {"prompts": [], "total": 0}
+
+    def test_list_prompts_collection_and_search_combined(self, client, created_collection):
+        """Only a prompt that matches both filters is returned."""
+        collection_id = created_collection["id"]
+        both = create_prompt(client, title="Email", collection_id=collection_id)
+        create_prompt(client, title="Translate", collection_id=collection_id)
+        create_prompt(client, title="Email")
+
+        response = client.get(
+            "/prompts", params={"collection_id": collection_id, "search": "email"}
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {"prompts": [both], "total": 1}
+
+    def test_list_prompts_empty_filters_are_ignored(self, client, created_prompt):
+        response = client.get("/prompts", params={"collection_id": "", "search": ""})
+
+        assert response.status_code == 200
+        assert response.json() == {"prompts": [created_prompt], "total": 1}
+
+    # ----- GET /prompts/{prompt_id} -----
+
+    def test_get_prompt_success(self, client, created_prompt):
+        response = client.get(f"/prompts/{created_prompt['id']}")
+
+        assert response.status_code == 200
+        assert response.json() == created_prompt
+
+    def test_get_prompt_not_found(self, client):
+        response = client.get("/prompts/does-not-exist")
+
         assert response.status_code == 404
         assert response.json() == {"detail": "Prompt not found"}
 
-    def test_patch_updates_timestamp(self, client: TestClient, sample_prompt_data):
-        """Test that the updated_at timestamp is updated when patching a prompt."""
-        created = client.post("/prompts", json=sample_prompt_data).json()
-        original_updated_at = created["updated_at"]
+    # ----- PUT /prompts/{prompt_id} -----
 
-        # Update a field
-        r = client.patch(f"/prompts/{created['id']}", json={"description": "updated description"})
-        assert r.status_code == 200
-        updated_data = r.json()
-        assert updated_data["description"] == "updated description"
+    def test_update_prompt(self, clock, client, created_prompt, created_collection):
+        """Every editable field changes, updated_at moves, and the change is stored."""
+        body = {
+            "title": "Updated Title",
+            "content": "Updated content",
+            "description": "Updated description",
+            "collection_id": created_collection["id"],
+        }
+        clock.advance(60)
 
-        # Assert that the updated_at timestamp is different from the original
-        assert updated_data["updated_at"] != original_updated_at
+        response = client.put(f"/prompts/{created_prompt['id']}", json=body)
+
+        assert response.status_code == 200
+        assert response.json() == {
+            **body,
+            "id": created_prompt["id"],
+            "created_at": "2026-01-01T12:00:00",
+            "updated_at": "2026-01-01T12:01:00",
+        }
+        assert client.get(f"/prompts/{created_prompt['id']}").json() == response.json()
+
+    def test_update_prompt_clears_omitted_optional_fields(self, client, created_collection):
+        prompt = create_prompt(
+            client, description="Old", collection_id=created_collection["id"]
+        )
+
+        response = client.put(f"/prompts/{prompt['id']}", json={"title": "T", "content": "C"})
+
+        assert response.status_code == 200
+        assert response.json()["description"] is None
+        assert response.json()["collection_id"] is None
+
+    def test_update_prompt_not_found(self, client, sample_prompt_data):
+        response = client.put("/prompts/does-not-exist", json=sample_prompt_data)
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Prompt not found"}
+
+    def test_update_prompt_unknown_collection_returns_400(
+        self, client, created_prompt, sample_prompt_data
+    ):
+        body = {**sample_prompt_data, "title": "New", "collection_id": "does-not-exist"}
+
+        response = client.put(f"/prompts/{created_prompt['id']}", json=body)
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Collection not found"}
+        assert client.get(f"/prompts/{created_prompt['id']}").json() == created_prompt
+
+    def test_update_prompt_missing_content_returns_422(self, client, created_prompt):
+        response = client.put(f"/prompts/{created_prompt['id']}", json={"title": "Only title"})
+
+        assert response.status_code == 422
+        assert validation_errors(response) == [(["body", "content"], "missing")]
+
+    @pytest.mark.parametrize("field, value, error_type", INVALID_PROMPT_FIELDS)
+    def test_update_prompt_invalid_field_returns_422(
+        self, client, created_prompt, sample_prompt_data, field, value, error_type
+    ):
+        body = {**sample_prompt_data, field: value}
+
+        response = client.put(f"/prompts/{created_prompt['id']}", json=body)
+
+        assert response.status_code == 422
+        assert validation_errors(response) == [(["body", field], error_type)]
+
+    # ----- PATCH /prompts/{prompt_id} -----
+
+    @pytest.mark.parametrize("field", ["title", "content", "description"])
+    def test_patch_single_field(self, clock, client, created_prompt, field):
+        """Only the field sent and updated_at change, and the change is stored."""
+        clock.advance(60)
+
+        response = client.patch(f"/prompts/{created_prompt['id']}", json={field: "New"})
+
+        assert response.status_code == 200
+        assert response.json() == {
+            **created_prompt,
+            field: "New",
+            "updated_at": "2026-01-01T12:01:00",
+        }
+        assert client.get(f"/prompts/{created_prompt['id']}").json() == response.json()
+
+    def test_patch_empty_body_changes_only_updated_at(self, clock, client, created_prompt):
+        clock.advance(60)
+
+        response = client.patch(f"/prompts/{created_prompt['id']}", json={})
+
+        assert response.status_code == 200
+        assert response.json() == {**created_prompt, "updated_at": "2026-01-01T12:01:00"}
+
+    def test_patch_moves_prompt_into_collection(self, client, created_prompt, created_collection):
+        body = {"collection_id": created_collection["id"]}
+
+        response = client.patch(f"/prompts/{created_prompt['id']}", json=body)
+
+        assert response.status_code == 200
+        assert response.json()["collection_id"] == created_collection["id"]
+
+    def test_patch_null_clears_optional_fields(self, client, created_collection):
+        prompt = create_prompt(
+            client, description="Old", collection_id=created_collection["id"]
+        )
+
+        response = client.patch(
+            f"/prompts/{prompt['id']}", json={"description": None, "collection_id": None}
+        )
+
+        assert response.status_code == 200
+        assert response.json()["description"] is None
+        assert response.json()["collection_id"] is None
+
+    def test_patch_not_found(self, client):
+        response = client.patch("/prompts/does-not-exist", json={"title": "New"})
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Prompt not found"}
+
+    def test_patch_unknown_collection(self, client, created_prompt):
+        body = {"title": "New", "collection_id": "does-not-exist"}
+
+        response = client.patch(f"/prompts/{created_prompt['id']}", json=body)
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Collection not found"}
+        assert client.get(f"/prompts/{created_prompt['id']}").json() == created_prompt
+
+    @pytest.mark.parametrize("field", ["title", "content"])
+    def test_patch_null_required_field_returns_422(self, client, created_prompt, field):
+        response = client.patch(f"/prompts/{created_prompt['id']}", json={field: None})
+
+        assert response.status_code == 422
+        assert response.json() == {"detail": f"{field} cannot be null"}
+
+    @pytest.mark.parametrize("field, value, error_type", INVALID_PROMPT_FIELDS)
+    def test_patch_invalid_field_returns_422(
+        self, client, created_prompt, field, value, error_type
+    ):
+        response = client.patch(f"/prompts/{created_prompt['id']}", json={field: value})
+
+        assert response.status_code == 422
+        assert validation_errors(response) == [(["body", field], error_type)]
+
+    # ----- DELETE /prompts/{prompt_id} -----
+
+    def test_delete_prompt(self, client, created_prompt):
+        """The prompt is gone afterwards, and other prompts are untouched."""
+        other = create_prompt(client)
+
+        response = client.delete(f"/prompts/{created_prompt['id']}")
+
+        assert response.status_code == 204
+        assert response.content == b""
+        get_response = client.get(f"/prompts/{created_prompt['id']}")
+        assert get_response.status_code == 404
+        assert get_response.json() == {"detail": "Prompt not found"}
+        assert client.get("/prompts").json() == {"prompts": [other], "total": 1}
+
+    def test_delete_prompt_not_found(self, client):
+        response = client.delete("/prompts/does-not-exist")
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Prompt not found"}
+
+    def test_delete_prompt_twice_returns_404(self, client, created_prompt):
+        client.delete(f"/prompts/{created_prompt['id']}")
+
+        response = client.delete(f"/prompts/{created_prompt['id']}")
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Prompt not found"}
+
 
 class TestCollections:
-    """Tests for collection endpoints."""
-    
-    def test_create_collection(self, client: TestClient, sample_collection_data):
+    """Tests for the /collections endpoints."""
+
+    # ----- POST /collections -----
+
+    def test_create_collection(self, clock, client, sample_collection_data):
         response = client.post("/collections", json=sample_collection_data)
+
         assert response.status_code == 201
         data = response.json()
-        assert data["name"] == sample_collection_data["name"]
-        assert "id" in data
-    
-    def test_list_collections(self, client: TestClient, sample_collection_data):
-        client.post("/collections", json=sample_collection_data)
-        
+        assert UUID(data["id"]).version == 4
+        assert data == {
+            **sample_collection_data,
+            "id": data["id"],
+            "created_at": "2026-01-01T12:00:00",
+        }
+
+    def test_create_collection_without_description(self, client):
+        response = client.post("/collections", json={"name": "Writing"})
+
+        assert response.status_code == 201
+        assert response.json()["description"] is None
+
+    def test_create_collection_at_maximum_lengths(self, client):
+        body = {"name": "x" * 100, "description": "x" * 500}
+
+        response = client.post("/collections", json=body)
+
+        assert response.status_code == 201
+        assert response.json()["name"] == body["name"]
+        assert response.json()["description"] == body["description"]
+
+    def test_create_collection_missing_name_returns_422(self, client):
+        response = client.post("/collections", json={})
+
+        assert response.status_code == 422
+        assert validation_errors(response) == [(["body", "name"], "missing")]
+
+    @pytest.mark.parametrize("field, value, error_type", [
+        ("name", "", "string_too_short"),
+        ("name", "x" * 101, "string_too_long"),
+        ("description", "x" * 501, "string_too_long"),
+    ])
+    def test_create_collection_invalid_field_returns_422(
+        self, client, sample_collection_data, field, value, error_type
+    ):
+        response = client.post("/collections", json={**sample_collection_data, field: value})
+
+        assert response.status_code == 422
+        assert validation_errors(response) == [(["body", field], error_type)]
+
+    # ----- GET /collections -----
+
+    def test_list_collections_empty(self, client):
         response = client.get("/collections")
+
         assert response.status_code == 200
-        data = response.json()
-        assert len(data["collections"]) == 1
-    
-    def test_get_collection_not_found(self, client: TestClient):
-        response = client.get("/collections/nonexistent-id")
+        assert response.json() == {"collections": [], "total": 0}
+
+    def test_list_collections(self, client, created_collection):
+        response = client.get("/collections")
+
+        assert response.status_code == 200
+        assert response.json() == {"collections": [created_collection], "total": 1}
+
+    # ----- GET /collections/{collection_id} -----
+
+    def test_get_collection_success(self, client, created_collection):
+        response = client.get(f"/collections/{created_collection['id']}")
+
+        assert response.status_code == 200
+        assert response.json() == created_collection
+
+    def test_get_collection_not_found(self, client):
+        response = client.get("/collections/does-not-exist")
+
         assert response.status_code == 404
-    
-    def test_delete_collection_with_prompts(self, client: TestClient, sample_collection_data, sample_prompt_data):
-        """Test deleting a collection that has prompts.
-        
-        NOTE: Bug #4 - prompts become orphaned after collection deletion.
-        This test documents the current (buggy) behavior.
-        After fixing, update the test to verify correct behavior.
-        """
-        # Create collection
-        col_response = client.post("/collections", json=sample_collection_data)
-        collection_id = col_response.json()["id"]
-        
-        # Create prompt in collection
-        prompt_data = {**sample_prompt_data, "collection_id": collection_id}
-        prompt_response = client.post("/prompts", json=prompt_data)
-        prompt_id = prompt_response.json()["id"]
-        
-        # Delete collection
-        client.delete(f"/collections/{collection_id}")
-        
-        # The prompt still exists but has invalid collection_id
-        # This is Bug #4 - should be handled properly
-        prompts = client.get("/prompts").json()["prompts"]
-        if prompts:
-            # Prompt exists with orphaned collection_id
-            assert prompts[0]["collection_id"] == collection_id
-            # After fix, collection_id should be None or prompt should be deleted
+        assert response.json() == {"detail": "Collection not found"}
 
+    # ----- DELETE /collections/{collection_id} -----
 
+    def test_delete_collection_with_prompts(self, client, created_collection):
+        """Deleting a collection deletes every prompt in it, and no others."""
+        collection_id = created_collection["id"]
+        inside = [create_prompt(client, collection_id=collection_id) for _ in range(2)]
+        outside = create_prompt(client)
+
+        response = client.delete(f"/collections/{collection_id}")
+
+        assert response.status_code == 204
+        assert response.content == b""
+        assert client.get(f"/collections/{collection_id}").status_code == 404
+        for prompt in inside:
+            assert client.get(f"/prompts/{prompt['id']}").status_code == 404
+        assert client.get("/prompts").json() == {"prompts": [outside], "total": 1}
+
+    def test_delete_collection_not_found(self, client):
+        response = client.delete("/collections/does-not-exist")
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Collection not found"}
