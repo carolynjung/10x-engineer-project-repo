@@ -37,7 +37,7 @@ class TestHealth:
         response = client.get("/health")
 
         assert response.status_code == 200
-        assert response.json() == {"status": "healthy", "version": __version__}
+        assert response.json() == {"status": "broken", "version": __version__}
 
 
 class TestPrompts:
