@@ -76,6 +76,7 @@ Example: update only the description of a prompt
 ## Project structure
 ```bash
 10x-engineer-project-repo/
+├── .github/workflows/ci.yml   Lint and test workflow
 ├── backend/
 │   ├── app/
 │   │   ├── api.py        FastAPI routes
@@ -84,7 +85,8 @@ Example: update only the description of a prompt
 │   │   └── utils.py      Sorting, filtering, search helpers
 │   ├── tests/            pytest suite and fixtures
 │   ├── main.py           Entry point (uvicorn)
-│   └── requirements.txt
+│   ├── requirements.txt
+│   └── ruff.toml         Lint rules
 ├── docs/                 API reference, system model, AI logs
 ├── specs/                Feature specifications
 └── frontend/             (planned)
@@ -102,11 +104,30 @@ Example: update only the description of a prompt
 - AI assistant rules for this repo live in `.continuerules`.
 - Data resets every time the server restarts.
 
+## Continuous integration (CI)
+
+GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every push and pull request, on Python 3.10 and 3.11. The run fails if any of these fail:
+
+- **Lint:** `ruff`, using the rules in `backend/ruff.toml`
+- **Tests:** the full pytest suite
+- **Coverage:** at least 80% of `app`
+
+Run the same checks locally before pushing, with your virtual environment active:
+```bash
+cd backend
+python -m pip install -r requirements.txt
+python -m ruff check .
+python -m pytest tests/ --cov=app --cov-report=term-missing --cov-fail-under=80
+```
+Do not run `ruff check --fix` on `main.py` without reviewing the result: uvicorn needs its `app` import.
+
+Proof that CI blocks a failing test: [docs/ci-gate-evidence.md](docs/ci-gate-evidence.md).
+
 ## Contributing
 
 1. Create a branch from `main`: `git checkout -b feature/<your-short-name>`.
 2. Make the change with tests. New endpoints need a success test and an error test.
-3. Run `pytest tests/ -v`; all tests must pass.
+3. Run the lint and test commands in [Continuous integration](#continuous-integration-ci); all checks must pass.
 4. Update `docs/API_REFERENCE.md` and this README if an endpoint changes.
 5. Write a clear commit message (what and why) and open a pull request.
 
