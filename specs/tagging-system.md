@@ -1,6 +1,6 @@
 # Spec: Tagging System
 
-> Status: Draft <br>
+> Status: Not implemented, planned for Module 4 <br>
 > Target: Module 4 <br>
 > Owner: Carolyn Jung <br>
 

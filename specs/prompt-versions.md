@@ -72,7 +72,7 @@ Version Changes
 - No pagination; all versions are returned.
 
 Change Notes
-- change_note: 1-200 chars when given; "" returns 422 with loc ["body", "change_note"].
+- change_note: 1-200 characters when given; "" returns 422 with loc ["body", "change_note"].
 - change_note is never returned on Prompt responses; it appears only on PromptVersion.
 
 New model `PromptVersion` (models.py)
@@ -84,7 +84,7 @@ New model `PromptVersion` (models.py)
 | title | str | snapshot |
 | content | str | snapshot |
 | description | Optional[str] | snapshot |
-| change_note | Optional[str] | max 200 chars |
+| change_note | Optional[str] | 1-200 characters, or null |
 | created_at | datetime | server-set |
 
 New model `PromptVersionList`: `versions: List[PromptVersion]`, `total: int`.
@@ -92,7 +92,7 @@ New model `PromptVersionList`: `versions: List[PromptVersion]`, `total: int`.
 Changed models
 - `Prompt`: add `current_version: int = 1`.
 - `PromptUpdate` and `PromptPatch`: add optional `change_note: Optional[str]`
-  (max 200). It is not stored on the prompt itself.
+  (1-200 characters). It is not stored on the prompt itself.
 
 Storage (storage.py)
 - New `_versions: Dict[str, List[PromptVersion]]` keyed by prompt_id.
@@ -174,6 +174,7 @@ Responses gain `current_version`. PUT and PATCH accept optional `change_note`.
 | AC-5.4 | `test_restore_returns_404_for_unknown_version` |
 | AC-5.5 | `test_restore_updates_updated_at_keeps_created_at` |
 | AC-5.6 | `test_restore_matching_text_still_creates_version` |
+| Edge: restore with an invalid version number | `test_restore_invalid_version_number_returns_422` |
 | AC-6.1 | `test_delete_prompt_removes_versions` |
 | AC-6.2 | `test_delete_collection_removes_prompt_versions` |
 | Data model: current_version | `test_current_version_equals_highest_version_number` |
