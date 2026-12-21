@@ -1,5 +1,6 @@
 """Unit tests for the in-memory Storage class, called directly without the API."""
 
+from app import models
 from app.models import Collection, Prompt
 from app.storage import storage
 
@@ -178,3 +179,80 @@ class TestStorageLifetime:
         prompt = fresh_storage.create_prompt(Prompt(title="T", content="C"))
 
         assert fresh_storage.get_all_prompts() == [prompt]
+
+
+def make_version(prompt_id: str, number: int) -> "models.PromptVersion":
+    """Build a version snapshot for prompt_id with the given version number."""
+    return models.PromptVersion(
+        prompt_id=prompt_id, version_number=number, title=f"T{number}", content="C"
+    )
+
+
+class TestVersionStorage:
+    """Tests for storing, reading and deleting prompt versions."""
+
+    def test_get_versions_unknown_prompt_returns_empty_list(self, fresh_storage):
+        assert fresh_storage.get_versions("does-not-exist") == []
+
+    def test_add_version_returns_it_and_stores_it(self, fresh_storage):
+        version = make_version("p1", 1)
+
+        assert fresh_storage.add_version(version) == version
+        assert fresh_storage.get_versions("p1") == [version]
+
+    def test_get_versions_keeps_the_order_added(self, fresh_storage):
+        first = fresh_storage.add_version(make_version("p1", 1))
+        second = fresh_storage.add_version(make_version("p1", 2))
+
+        assert fresh_storage.get_versions("p1") == [first, second]
+
+    def test_get_versions_returns_only_that_prompts_versions(self, fresh_storage):
+        mine = fresh_storage.add_version(make_version("p1", 1))
+        fresh_storage.add_version(make_version("p2", 1))
+
+        assert fresh_storage.get_versions("p1") == [mine]
+
+    def test_get_versions_returns_a_new_list(self, fresh_storage):
+        """Emptying the returned list must not empty the storage."""
+        version = fresh_storage.add_version(make_version("p1", 1))
+
+        fresh_storage.get_versions("p1").clear()
+
+        assert fresh_storage.get_versions("p1") == [version]
+
+    def test_get_version_returns_that_number(self, fresh_storage):
+        fresh_storage.add_version(make_version("p1", 1))
+        second = fresh_storage.add_version(make_version("p1", 2))
+
+        assert fresh_storage.get_version("p1", 2) == second
+
+    def test_get_version_missing_number_returns_none(self, fresh_storage):
+        fresh_storage.add_version(make_version("p1", 1))
+
+        assert fresh_storage.get_version("p1", 2) is None
+
+    def test_get_version_unknown_prompt_returns_none(self, fresh_storage):
+        assert fresh_storage.get_version("does-not-exist", 1) is None
+
+    def test_delete_versions_removes_only_that_prompts_versions(self, fresh_storage):
+        fresh_storage.add_version(make_version("p1", 1))
+        other = fresh_storage.add_version(make_version("p2", 1))
+
+        fresh_storage.delete_versions("p1")
+
+        assert fresh_storage.get_versions("p1") == []
+        assert fresh_storage.get_versions("p2") == [other]
+
+    def test_delete_versions_unknown_prompt_does_nothing(self, fresh_storage):
+        version = fresh_storage.add_version(make_version("p1", 1))
+
+        fresh_storage.delete_versions("does-not-exist")
+
+        assert fresh_storage.get_versions("p1") == [version]
+
+    def test_clear_removes_versions(self, fresh_storage):
+        fresh_storage.add_version(make_version("p1", 1))
+
+        fresh_storage.clear()
+
+        assert fresh_storage.get_versions("p1") == []

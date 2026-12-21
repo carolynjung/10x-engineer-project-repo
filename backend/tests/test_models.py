@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
+from app import models
 from app.models import (
     Collection,
     CollectionCreate,
@@ -238,3 +239,45 @@ class TestResponseModels:
     ])
     def test_every_field_is_required(self, model, fields):
         assert errors_for(model, {}) == [((field,), "missing") for field in fields]
+
+
+class TestPromptVersion:
+    """Tests for PromptVersion, one saved snapshot of a prompt, and PromptVersionList."""
+
+    def test_prompt_version_sets_id_time_and_defaults(self, clock):
+        version = models.PromptVersion(prompt_id="p1", version_number=1, **VALID_PROMPT)
+
+        assert UUID(version.id).version == 4
+        assert version.created_at == datetime(2026, 1, 1, 12, 0, 0)
+        assert version.description is None
+        assert version.change_note is None
+
+    @pytest.mark.parametrize("number", [0, -1])
+    def test_prompt_version_number_below_1_is_rejected(self, number):
+        data = {"prompt_id": "p1", "version_number": number, **VALID_PROMPT}
+
+        assert errors_for(models.PromptVersion, data) == [(("version_number",), "greater_than_equal")]
+
+    @pytest.mark.parametrize("note, error_type", [
+        ("", "string_too_short"),
+        ("x" * 201, "string_too_long"),
+    ], ids=["empty", "201_chars"])
+    def test_prompt_version_change_note_outside_1_to_200_is_rejected(self, note, error_type):
+        data = {"prompt_id": "p1", "version_number": 1, "change_note": note, **VALID_PROMPT}
+
+        assert errors_for(models.PromptVersion, data) == [(("change_note",), error_type)]
+
+    def test_prompt_version_change_note_of_200_characters_is_accepted(self):
+        version = models.PromptVersion(
+            prompt_id="p1", version_number=1, change_note="x" * 200, **VALID_PROMPT
+        )
+
+        assert version.change_note == "x" * 200
+
+    def test_prompt_version_list_holds_versions_and_total(self):
+        version = models.PromptVersion(prompt_id="p1", version_number=1, **VALID_PROMPT)
+
+        assert models.PromptVersionList(versions=[version], total=1).model_dump() == {
+            "versions": [version.model_dump()],
+            "total": 1,
+        }
