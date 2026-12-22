@@ -57,6 +57,7 @@ class TestPrompts:
             "id": data["id"],
             "created_at": "2026-01-01T12:00:00",
             "updated_at": "2026-01-01T12:00:00",
+            "current_version": 1,
         }
 
     def test_create_prompt_without_optional_fields(self, client):
@@ -233,6 +234,7 @@ class TestPrompts:
             "id": created_prompt["id"],
             "created_at": "2026-01-01T12:00:00",
             "updated_at": "2026-01-01T12:01:00",
+            "current_version": 1,
         }
         assert client.get(f"/prompts/{created_prompt['id']}").json() == response.json()
 
@@ -489,3 +491,51 @@ class TestCollections:
 
         assert response.status_code == 404
         assert response.json() == {"detail": "Collection not found"}
+
+
+
+class TestPromptVersions:
+    """Tests for prompt versioning: the /prompts/{prompt_id}/versions endpoints."""
+
+    # ----- POST /prompts creates version 1 -----
+
+    def test_create_prompt_sets_current_version_1(self, client, sample_prompt_data):
+        response = client.post("/prompts", json=sample_prompt_data)
+
+        assert response.status_code == 201
+        assert response.json()["current_version"] == 1
+
+    def test_create_prompt_creates_version_1_snapshot(self, clock, client, created_prompt):
+        response = client.get(f"/prompts/{created_prompt['id']}/versions")
+
+        assert response.status_code == 200
+        assert response.json()["total"] == 1
+        version = response.json()["versions"][0]
+        assert UUID(version["id"]).version == 4
+        assert version == {
+            "id": version["id"],
+            "prompt_id": created_prompt["id"],
+            "version_number": 1,
+            "title": created_prompt["title"],
+            "content": created_prompt["content"],
+            "description": created_prompt["description"],
+            "change_note": None,
+            "created_at": "2026-01-01T12:00:00",
+        }
+
+    def test_version_1_created_at_matches_prompt(self, clock, client, sample_prompt_data):
+        """Version 1 copies the prompt's created_at instead of reading the clock again."""
+        clock.step = 1
+        prompt = client.post("/prompts", json=sample_prompt_data).json()
+
+        response = client.get(f"/prompts/{prompt['id']}/versions")
+
+        assert response.json()["versions"][0]["created_at"] == prompt["created_at"]
+
+    # ----- GET /prompts/{prompt_id}/versions -----
+
+    def test_list_versions_returns_404_for_unknown_prompt(self, client):
+        response = client.get("/prompts/does-not-exist/versions")
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Prompt not found"}
