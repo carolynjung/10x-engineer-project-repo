@@ -234,7 +234,7 @@ class TestPrompts:
             "id": created_prompt["id"],
             "created_at": "2026-01-01T12:00:00",
             "updated_at": "2026-01-01T12:01:00",
-            "current_version": 1,
+            "current_version": 2,
         }
         assert client.get(f"/prompts/{created_prompt['id']}").json() == response.json()
 
@@ -297,6 +297,7 @@ class TestPrompts:
             **created_prompt,
             field: "New",
             "updated_at": "2026-01-01T12:01:00",
+            "current_version": 2,
         }
         assert client.get(f"/prompts/{created_prompt['id']}").json() == response.json()
 
@@ -569,7 +570,93 @@ class TestPromptVersions:
         assert put_response.json()["updated_at"] == "2026-01-01T12:01:00"
         assert patch_response.json()["updated_at"] == "2026-01-01T12:02:00"
         assert patch_response.json()["current_version"] == 1
-    
+
+     # ----- PUT and PATCH create versions -----
+
+    def test_patch_content_increments_current_version(self, client, created_prompt):
+        response = client.patch(f"/prompts/{created_prompt['id']}", json={"content": "New content"})
+
+        assert response.status_code == 200
+        assert response.json()["current_version"] == 2
+
+    def test_put_title_increments_current_version(self, client, created_prompt):
+        body = {
+            "title": "New title",
+            "content": created_prompt["content"],
+            "description": created_prompt["description"],
+        }
+
+        response = client.put(f"/prompts/{created_prompt['id']}", json=body)
+
+        assert response.status_code == 200
+        assert response.json()["current_version"] == 2
+
+    def test_new_version_stores_values_after_change(self, clock, client, created_prompt):
+        url = f"/prompts/{created_prompt['id']}"
+        clock.advance(60)
+        client.patch(url, json={"title": "New title", "description": "New description"})
+
+        versions = client.get(f"{url}/versions").json()["versions"]
+
+        version_2 = [v for v in versions if v["version_number"] == 2]
+        assert len(version_2) == 1
+        assert version_2[0] == {
+            "id": version_2[0]["id"],
+            "prompt_id": created_prompt["id"],
+            "version_number": 2,
+            "title": "New title",
+            "content": created_prompt["content"],
+            "description": "New description",
+            "change_note": None,
+            "created_at": "2026-01-01T12:01:00",
+        }
+
+    def test_put_omitting_description_counts_as_change(self, client, created_prompt):
+        url = f"/prompts/{created_prompt['id']}"
+        body = {"title": created_prompt["title"], "content": created_prompt["content"]}
+
+        response = client.put(url, json=body)
+
+        assert response.status_code == 200
+        assert response.json()["description"] is None
+        assert response.json()["current_version"] == 2
+        assert client.get(f"{url}/versions").json()["total"] == 2
+
+    def test_rapid_updates_numbered_sequentially(self, client, created_prompt):
+        url = f"/prompts/{created_prompt['id']}"
+        for number in range(3):
+            client.patch(url, json={"content": f"Content {number}"})
+
+        versions = client.get(f"{url}/versions").json()["versions"]
+
+        assert [v["version_number"] for v in versions] == [4, 3, 2, 1]
+
+    def test_list_versions_newest_first_with_total(self, client, created_prompt):
+        url = f"/prompts/{created_prompt['id']}"
+        client.patch(url, json={"content": "Second"})
+
+        response = client.get(f"{url}/versions")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == len(data["versions"]) == 2
+        assert [v["version_number"] for v in data["versions"]] == [2, 1]
+        assert data["versions"][0]["content"] == "Second"
+
+    def test_current_version_equals_highest_version_number(self, client, created_prompt):
+        """current_version keeps up with the history, and an unchanged PUT keeps it."""
+        url = f"/prompts/{created_prompt['id']}"
+        client.patch(url, json={"content": "Second"})
+        changed = {"title": "Third", "content": "Second", "description": None}
+        client.put(url, json=changed)
+        client.put(url, json=changed)
+
+        prompt = client.get(url).json()
+        versions = client.get(f"{url}/versions").json()["versions"]
+
+        assert prompt["current_version"] == 3
+        assert max(v["version_number"] for v in versions) == 3
+
     # ----- GET /prompts/{prompt_id}/versions -----
 
     def test_list_versions_returns_404_for_unknown_prompt(self, client):
