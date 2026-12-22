@@ -494,6 +494,7 @@ class TestCollections:
 
 
 
+
 class TestPromptVersions:
     """Tests for prompt versioning: the /prompts/{prompt_id}/versions endpoints."""
 
@@ -532,6 +533,43 @@ class TestPromptVersions:
 
         assert response.json()["versions"][0]["created_at"] == prompt["created_at"]
 
+    # ----- Updates that must not create a version -----
+
+    def test_identical_update_creates_no_version(self, client, created_prompt):
+        url = f"/prompts/{created_prompt['id']}"
+        same = {key: created_prompt[key] for key in ("title", "content", "description")}
+
+        put_response = client.put(url, json=same)
+        patch_response = client.patch(url, json={"title": created_prompt["title"]})
+
+        assert put_response.status_code == 200
+        assert patch_response.status_code == 200
+        assert patch_response.json()["current_version"] == 1
+        assert client.get(f"{url}/versions").json()["total"] == 1
+
+    def test_patch_collection_only_creates_no_version(self, client, created_prompt, created_collection):
+        url = f"/prompts/{created_prompt['id']}"
+
+        response = client.patch(url, json={"collection_id": created_collection["id"]})
+
+        assert response.status_code == 200
+        assert response.json()["collection_id"] == created_collection["id"]
+        assert response.json()["current_version"] == 1
+        assert client.get(f"{url}/versions").json()["total"] == 1
+
+    def test_update_without_new_version_still_changes_updated_at(self, clock, client, created_prompt):
+        url = f"/prompts/{created_prompt['id']}"
+        same = {key: created_prompt[key] for key in ("title", "content", "description")}
+
+        clock.advance(60)
+        put_response = client.put(url, json=same)
+        clock.advance(60)
+        patch_response = client.patch(url, json={})
+
+        assert put_response.json()["updated_at"] == "2026-01-01T12:01:00"
+        assert patch_response.json()["updated_at"] == "2026-01-01T12:02:00"
+        assert patch_response.json()["current_version"] == 1
+    
     # ----- GET /prompts/{prompt_id}/versions -----
 
     def test_list_versions_returns_404_for_unknown_prompt(self, client):
