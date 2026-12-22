@@ -1,5 +1,5 @@
 """FastAPI routes for PromptLab"""
-
+from datetime import datetime
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional
@@ -34,6 +34,31 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ============== Helpers ==============
+
+def _save_version(prompt: Prompt, created_at: datetime) -> PromptVersion:
+    """
+    Save a snapshot of the prompt as version number prompt.current_version.
+
+    The caller sets current_version before calling. The snapshot copies the
+    prompt's title, content and description; change_note is left as None.
+
+    Args:
+        prompt: The prompt to snapshot, with current_version already set.
+        created_at: When the version was made: the prompt's created_at for
+            version 1, or its updated_at for later versions.
+
+    Returns:
+        The saved PromptVersion.
+    """
+    return storage.add_version(PromptVersion(
+        prompt_id=prompt.id,
+        version_number=prompt.current_version,
+        title=prompt.title,
+        content=prompt.content,
+        description=prompt.description,
+        created_at=created_at
+    ))
 
 # ============== Health Check ==============
 
@@ -140,14 +165,7 @@ def create_prompt(prompt_data: PromptCreate):
     storage.create_prompt(prompt)
 
     # Version 1 is a snapshot of the new prompt, saved at the prompt's created_at
-    storage.add_version(PromptVersion(
-        prompt_id=prompt.id,
-        version_number=1,
-        title=prompt.title,
-        content=prompt.content,
-        description=prompt.description,
-        created_at=prompt.created_at
-    ))
+    _save_version(prompt, prompt.created_at)
     return prompt
 
 
@@ -203,14 +221,7 @@ def update_prompt(prompt_id: str, prompt_data: PromptUpdate):
 
     if changed:
         # The new version is saved at the time of the change
-        storage.add_version(PromptVersion(
-            prompt_id=updated_prompt.id,
-            version_number=current_version,
-            title=updated_prompt.title,
-            content=updated_prompt.content,
-            description=updated_prompt.description,
-            created_at=updated_prompt.updated_at
-        ))
+        _save_version(updated_prompt, updated_prompt.updated_at)
 
     return storage.update_prompt(prompt_id, updated_prompt)
 
@@ -265,14 +276,7 @@ def partial_update_prompt(prompt_id: str, prompt_data: PromptPatch):
     if changed:
         updated = updated.model_copy(update={"current_version": existing.current_version + 1})
         # The new version is saved at the time of the change
-        storage.add_version(PromptVersion(
-            prompt_id=updated.id,
-            version_number=updated.current_version,
-            title=updated.title,
-            content=updated.content,
-            description=updated.description,
-            created_at=updated.updated_at
-        ))
+        _save_version(updated, updated.updated_at)
 
     # Save the updated prompt to storage
     return storage.update_prompt(prompt_id, updated)
