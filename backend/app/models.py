@@ -114,7 +114,49 @@ class Prompt(PromptBase):
     class Config:
         from_attributes = True
 
+# ============== Prompt Version Models ==============
 
+class PromptVersion(BaseModel):
+    """
+    One saved snapshot of a prompt's title, content and description.
+
+    A new version is saved each time those fields change. Versions are never
+    edited after they are saved; restoring an old one saves a new version.
+
+    Attributes:
+        id (str): A unique identifier for the version, set by the server.
+        prompt_id (str): The ID of the prompt this version belongs to.
+        version_number (int): The version's position in the prompt's history,
+            starting at 1. Must be at least 1.
+        title (str): The prompt's title when this version was saved.
+        content (str): The prompt's content when this version was saved.
+        description (Optional[str]): The prompt's description when this version
+            was saved, or None.
+        change_note (Optional[str]): An optional note about the change,
+            1-200 characters, or None.
+        created_at (datetime): When this version was saved, set by the server.
+    """
+    id: str = Field(default_factory=generate_id, description="A unique identifier for the version, set by the server.")
+    prompt_id: str = Field(..., description="The ID of the prompt this version belongs to.")
+    version_number: int = Field(..., ge=1, description="The version's position in the prompt's history, starting at 1.")
+    title: str = Field(..., description="The prompt's title when this version was saved.")
+    content: str = Field(..., description="The prompt's content when this version was saved.")
+    description: Optional[str] = Field(None, description="The prompt's description when this version was saved.")
+    change_note: Optional[str] = Field(None, min_length=1, max_length=200, description="An optional note about the change, 1-200 characters.")
+    created_at: datetime = Field(default_factory=get_current_time, description="When this version was saved, set by the server.")
+
+
+class PromptVersionList(BaseModel):
+    """
+    A prompt's versions and how many there are.
+
+    Attributes:
+        versions (List[PromptVersion]): The versions of one prompt.
+        total (int): The number of versions in the list.
+    """
+    versions: List[PromptVersion] = Field(..., description="The versions of one prompt.")
+    total: int = Field(..., description="The number of versions in the list.")
+    
 # ============== Collection Models ==============
 
 class CollectionBase(BaseModel):

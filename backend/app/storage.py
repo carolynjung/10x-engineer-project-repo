@@ -5,7 +5,7 @@ In a production environment, this would be replaced with a database.
 """
 
 from typing import Dict, List, Optional
-from app.models import Prompt, Collection
+from app.models import Prompt, Collection, PromptVersion
 
 class Storage:
     """
@@ -24,6 +24,7 @@ class Storage:
         """
         self._prompts: Dict[str, Prompt] = {}
         self._collections: Dict[str, Collection] = {}
+        self._versions: Dict[str, List[PromptVersion]] = {}
     
     # ============== Prompt Operations ==============
     
@@ -175,6 +176,65 @@ class Storage:
         """
         return [p for p in self._prompts.values() if p.collection_id == collection_id]
     
+
+     # ============== Version Operations ==============
+
+    def add_version(self, version: PromptVersion) -> PromptVersion:
+        """
+        Append a version to its prompt's history and return it.
+
+        Versions are kept in the order they are added. The caller chooses the
+        version_number; this method does not check it.
+
+        Args:
+            version (PromptVersion): The version to store, keyed by its prompt_id.
+
+        Returns:
+            PromptVersion: The stored version.
+        """
+        self._versions.setdefault(version.prompt_id, []).append(version)
+        return version
+
+    def get_versions(self, prompt_id: str) -> List[PromptVersion]:
+        """
+        Return a prompt's versions as a new list, oldest first.
+
+        Args:
+            prompt_id (str): The ID of the prompt whose versions to return.
+
+        Returns:
+            List[PromptVersion]: The prompt's versions in the order they were added,
+            or an empty list if the prompt has none or does not exist.
+        """
+        return list(self._versions.get(prompt_id, []))
+
+    def get_version(self, prompt_id: str, version_number: int) -> Optional[PromptVersion]:
+        """
+        Return one version of a prompt by its number, or None if it does not exist.
+
+        Args:
+            prompt_id (str): The ID of the prompt.
+            version_number (int): The number of the version to return.
+
+        Returns:
+            Optional[PromptVersion]: The matching version, or None if the prompt
+            has no version with that number.
+        """
+        for version in self._versions.get(prompt_id, []):
+            if version.version_number == version_number:
+                return version
+        return None
+
+    def delete_versions(self, prompt_id: str) -> None:
+        """
+        Remove every version of a prompt; do nothing if it has none.
+
+        Args:
+            prompt_id (str): The ID of the prompt whose versions to remove.
+        """
+        self._versions.pop(prompt_id, None)   
+
+    
     # ============== Utility ==============
     
     def clear(self):
@@ -186,6 +246,7 @@ class Storage:
         """
         self._prompts.clear()
         self._collections.clear()
+        self._versions.clear()
 
 # Global storage instance
 storage = Storage()
