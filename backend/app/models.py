@@ -103,6 +103,7 @@ class Prompt(PromptBase):
         id (str): A unique identifier for the prompt, generated upon instantiation.
         created_at (datetime): The timestamp indicating when the prompt was created, automatically set to the current time.
         updated_at (datetime): The timestamp indicating the last update time of the prompt, automatically set to the current time upon creation.
+        current_version (int): The number of the prompt's latest version, starting at 1.                              
 
     Config:
         from_attributes (bool): Config setting that allows attributes to be populated from incoming data.
@@ -110,7 +111,7 @@ class Prompt(PromptBase):
     id: str = Field(default_factory=generate_id, description="A unique identifier for the prompt, generated upon instantiation.")
     created_at: datetime = Field(default_factory=get_current_time, description="The timestamp indicating when the prompt was created, automatically set to the current time.")
     updated_at: datetime = Field(default_factory=get_current_time, description="The timestamp indicating the last update time of the prompt, automatically set to the current time upon creation.")
-
+    current_version: int = Field(1, description="The number of the prompt's latest version, starting at 1.")
     class Config:
         from_attributes = True
 

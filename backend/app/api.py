@@ -8,7 +8,8 @@ from app.models import (
     Prompt, PromptCreate, PromptUpdate,
     Collection, CollectionCreate,
     PromptList, CollectionList, HealthResponse,
-    get_current_time, PromptPatch
+    get_current_time, PromptPatch,
+    PromptVersion, PromptVersionList 
 )
 from app.storage import storage
 from app.utils import sort_prompts_by_date, filter_prompts_by_collection, search_prompts
@@ -136,7 +137,18 @@ def create_prompt(prompt_data: PromptCreate):
             raise HTTPException(status_code=400, detail="Collection not found")
     
     prompt = Prompt(**prompt_data.model_dump())
-    return storage.create_prompt(prompt)
+    storage.create_prompt(prompt)
+
+    # Version 1 is a snapshot of the new prompt, saved at the prompt's created_at
+    storage.add_version(PromptVersion(
+        prompt_id=prompt.id,
+        version_number=1,
+        title=prompt.title,
+        content=prompt.content,
+        description=prompt.description,
+        created_at=prompt.created_at
+    ))
+    return prompt
 
 
 @app.put("/prompts/{prompt_id}", response_model=Prompt)
@@ -245,6 +257,30 @@ def delete_prompt(prompt_id: str):
         raise HTTPException(status_code=404, detail="Prompt not found")
     return None
 
+# ============== Prompt Version Endpoints ==============
+
+@app.get("/prompts/{prompt_id}/versions", response_model=PromptVersionList)
+def list_prompt_versions(prompt_id: str):
+    """
+    Return every saved version of a prompt and how many there are.
+
+    Every prompt has at least version 1, so the list is never empty.
+
+    Args:
+        prompt_id: The unique identifier of the prompt whose versions to list.
+
+    Returns:
+        A PromptVersionList with the prompt's versions and their total.
+
+    Raises:
+        HTTPException: If the prompt with the given ID does not exist (404 Not Found).
+    """
+    prompt = storage.get_prompt(prompt_id)
+    if prompt is None:
+        raise HTTPException(status_code=404, detail="Prompt not found")
+
+    versions = storage.get_versions(prompt_id)
+    return PromptVersionList(versions=versions, total=len(versions))
 
 # ============== Collection Endpoints ==============
 
