@@ -157,7 +157,9 @@ def update_prompt(prompt_id: str, prompt_data: PromptUpdate):
 
     title and content are required. description and collection_id are set to
     the values sent, or None if omitted. id and created_at are kept, and
-    updated_at is set to the current time.
+    updated_at is set to the current time. If title, content or description
+    changed, a new version is saved and current_version goes up by 1;
+    otherwise current_version is kept.
 
     Args:
         prompt_id: The unique identifier of the prompt to replace.
@@ -180,7 +182,14 @@ def update_prompt(prompt_id: str, prompt_data: PromptUpdate):
         if collection is None:
             raise HTTPException(status_code=400, detail="Collection not found")
     
-    # Update the prompt; set updated_at to the current time
+    # A new version is needed only if title, content or description changed
+    changed = (
+        (prompt_data.title, prompt_data.content, prompt_data.description)
+        != (existing.title, existing.content, existing.description)
+    )
+    current_version = existing.current_version + 1 if changed else existing.current_version
+
+    # Update the prompt; set updated_at to the current time and keep current_version
     updated_prompt = Prompt(
         id=existing.id,
         title=prompt_data.title,
@@ -188,9 +197,21 @@ def update_prompt(prompt_id: str, prompt_data: PromptUpdate):
         description=prompt_data.description,
         collection_id=prompt_data.collection_id,
         created_at=existing.created_at,
-        updated_at=get_current_time()
+        updated_at=get_current_time(),
+        current_version=current_version
     )
-    
+
+    if changed:
+        # The new version is saved at the time of the change
+        storage.add_version(PromptVersion(
+            prompt_id=updated_prompt.id,
+            version_number=current_version,
+            title=updated_prompt.title,
+            content=updated_prompt.content,
+            description=updated_prompt.description,
+            created_at=updated_prompt.updated_at
+        ))
+
     return storage.update_prompt(prompt_id, updated_prompt)
 
 @app.patch("/prompts/{prompt_id}", response_model=Prompt)
@@ -200,6 +221,8 @@ def partial_update_prompt(prompt_id: str, prompt_data: PromptPatch):
 
     This endpoint allows updating only the fields that are provided in the request body.
     The updated_at timestamp is always set to the current time on successful updates.
+    If title, content or description changed, a new version is saved and
+    current_version goes up by 1; otherwise current_version is kept.
 
     Args:
         prompt_id: The unique identifier of the prompt to update.
@@ -233,6 +256,24 @@ def partial_update_prompt(prompt_id: str, prompt_data: PromptPatch):
 
     # Update the updated_at timestamp
     updated = existing.model_copy(update={**updates, "updated_at": get_current_time()})
+
+    # A new version is needed only if title, content or description changed
+    changed = (
+        (updated.title, updated.content, updated.description)
+        != (existing.title, existing.content, existing.description)
+    )
+    if changed:
+        updated = updated.model_copy(update={"current_version": existing.current_version + 1})
+        # The new version is saved at the time of the change
+        storage.add_version(PromptVersion(
+            prompt_id=updated.id,
+            version_number=updated.current_version,
+            title=updated.title,
+            content=updated.content,
+            description=updated.description,
+            created_at=updated.updated_at
+        ))
+
     # Save the updated prompt to storage
     return storage.update_prompt(prompt_id, updated)
 
@@ -262,7 +303,7 @@ def delete_prompt(prompt_id: str):
 @app.get("/prompts/{prompt_id}/versions", response_model=PromptVersionList)
 def list_prompt_versions(prompt_id: str):
     """
-    Return every saved version of a prompt and how many there are.
+    Return every saved version of a prompt, newest first, and how many there are.
 
     Every prompt has at least version 1, so the list is never empty.
 
@@ -279,7 +320,8 @@ def list_prompt_versions(prompt_id: str):
     if prompt is None:
         raise HTTPException(status_code=404, detail="Prompt not found")
 
-    versions = storage.get_versions(prompt_id)
+    # Newest first: highest version_number at the top
+    versions = sorted(storage.get_versions(prompt_id), key=lambda v: v.version_number, reverse=True)
     return PromptVersionList(versions=versions, total=len(versions))
 
 # ============== Collection Endpoints ==============
